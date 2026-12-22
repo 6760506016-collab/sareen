@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Lab 04 — sareen PostgreSQL Showcase</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #111827;
+      --card: #1e293b;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #ef4444;
+      --accent-soft: rgba(239, 68, 68, 0.14);
+      --ok: #22c55e;
+      --border: rgba(148, 163, 184, 0.22);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      background: radial-gradient(circle at top, #172554 0%, var(--bg) 55%);
+      color: var(--text);
+      min-height: 100vh;
+      padding: 28px 18px 56px;
+    }
+    .wrap { max-width: 1040px; margin: 0 auto; }
+    header {
+      display: flex; flex-wrap: wrap; gap: 14px;
+      justify-content: space-between; align-items: center;
+      background: var(--panel); border: 1px solid var(--border);
+      border-radius: 16px; padding: 20px 24px; margin-bottom: 20px;
+    }
+    h1 { margin: 0 0 6px; font-size: 1.45rem; }
+    .sub { color: var(--muted); font-size: 0.92rem; margin: 0; }
+    .badge {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 8px 14px; border-radius: 999px;
+      background: var(--accent-soft); color: #fca5a5;
+      border: 1px solid rgba(239, 68, 68, 0.45); font-size: 0.85rem; font-weight: 600;
+    }
+    .grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 14px; margin-bottom: 20px;
+    }
+    .card {
+      background: var(--panel); border: 1px solid var(--border);
+      border-radius: 14px; padding: 16px 18px;
+    }
+    .k { color: var(--muted); font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.04em; }
+    .v { font-size: 1.35rem; font-weight: 700; margin-top: 6px; color: var(--accent); }
+    .panel {
+      background: var(--panel); border: 1px solid var(--border);
+      border-radius: 16px; padding: 20px 22px; margin-bottom: 20px;
+    }
+    .toolbar {
+      display: flex; flex-wrap: wrap; gap: 10px;
+      align-items: center; margin-bottom: 14px;
+    }
+    button, select {
+      background: var(--card); color: var(--text);
+      border: 1px solid var(--border); border-radius: 10px;
+      padding: 9px 14px; font-size: 0.9rem; cursor: pointer;
+      transition: transform 0.12s ease, border-color 0.15s ease, background 0.15s ease;
+    }
+    button:hover, select:hover { border-color: var(--accent); transform: translateY(-1px); }
+    button.active {
+      background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
+    th, td {
+      text-align: left; padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+    }
+    th { color: var(--muted); font-weight: 600; }
+    pre {
+      margin: 0; background: #020617; border: 1px solid var(--border);
+      border-radius: 12px; padding: 16px; overflow-x: auto;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.88rem; line-height: 1.55; color: #fecaca;
+    }
+    .status-ok { color: var(--ok); font-weight: 600; }
+    .note { color: #fca5a5; font-size: 0.9rem; margin-top: 10px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>PostgreSQL Lab 04 — ฐานข้อมูล <code>sareen</code></h1>
+        <p class="sub">Dokploy (Internal 5432 / External 27161) • Repo: 6760506016-collab/sareen • ไม่แสดงข้อมูลลับ</p>
+      </div>
+      <span class="badge">หลักฐานสรุป (สีแดงตามรูปแบบรายงาน)</span>
+    </header>
+
+    <section class="grid">
+      <div class="card"><div class="k">โครงสร้าง</div><div class="v">3NF Ready</div></div>
+      <div class="card"><div class="k">Constraint Test</div><div class="v">3 รูปแบบ</div></div>
+      <div class="card"><div class="k">Transaction</div><div class="v">ROLLBACK OK</div></div>
+      <div class="card"><div class="k">Index (1,000 แถว)</div><div class="v">0.159 → 0.066 ms</div></div>
+    </section>
+
+    <section class="panel">
+      <div class="toolbar">
+        <button class="active" data-plan="before">ก่อนสร้าง Index (Seq Scan)</button>
+        <button data-plan="after">หลังสร้าง Index (Bitmap Scan)</button>
+        <button data-plan="upper">บังคับไม่ใช้ Index (UPPER)</button>
+      </div>
+      <pre id="planBox"></pre>
+      <p class="note" id="planNote"></p>
+    </section>
+
+    <section class="panel">
+      <div class="toolbar">
+        <strong>ตัวอย่างผลลัพธ์ <code>v_enrollment_summary</code></strong>
+        <select id="gradeFilter" aria-label="กรองเกรด">
+          <option value="ALL">ทุกเกรด</option>
+          <option value="A">เกรด A</option>
+          <option value="B+">เกรด B+</option>
+          <option value="B">เกรด B</option>
+        </select>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>รหัสนักศึกษา</th>
+            <th>ชื่อ</th>
+            <th>รหัสวิชา</th>
+            <th>ชื่อวิชา</th>
+            <th>เกรด</th>
+          </tr>
+        </thead>
+        <tbody id="rowsBody"></tbody>
+      </table>
+    </section>
+
+    <section class="panel">
+      <strong>สรุปผลการทดสอบ (ตาราง 4.1–4.3)</strong>
+      <p class="note">
+        ทดสอบระบบฐานข้อมูล sareen บน Dokploy ครบทั้ง 3NF ER Diagram, Constraint Violation 3 แบบ,
+        Transaction ROLLBACK, Query (JOIN, GROUP BY/HAVING, CTE, VIEW) รวมถึงเปรียบเทียบ EXPLAIN ANALYZE
+        ก่อน–หลังสร้าง Index และกรณีบังคับให้เกิด Seq Scan เรียบร้อยแล้ว
+      </p>
+      <p class="sub">สถานะ: <span class="status-ok">พร้อมแนบลิงก์/แคปหน้าจอหน้าเว็บประกอบรายงาน</span></p>
+    </section>
+  </div>
+
+  <script>
+    const plans = {
+      before: {
+        text: `Seq Scan on bench_enrollments  (cost=0.00..24.12 rows=6 width=44) (actual time=0.013..0.143 rows=125 loops=1)
+  Filter: (grade = 'A'::text)
+  Rows Removed by Filter: 875
+Planning Time: 0.122 ms
+Execution Time: 0.159 ms`,
+        note: "ก่อนสร้าง Index บนตารางทดสอบ 1,000 แถว ระบบต้องสแกนทั้งตารางและกรองออก 875 แถว"
+      },
+      after: {
+        text: `Bitmap Heap Scan on bench_enrollments  (cost=4.19..11.77 rows=5 width=44) (actual time=0.022..0.039 rows=125 loops=1)
+  Recheck Cond: (grade = 'A'::text)
+  ->  Bitmap Index Scan on idx_bench_grade  (actual time=0.016..0.016 rows=125 loops=1)
+Planning Time: 0.128 ms
+Execution Time: 0.066 ms`,
+        note: "หลังสร้าง idx_bench_grade แผนเปลี่ยนเป็น Bitmap Heap/Index Scan และลด Execution Time ลง"
+      },
+      upper: {
+        text: `Seq Scan on enrollments  (cost=0.00..1.17 rows=1 width=28) (actual time=0.205..0.226 rows=5 loops=1)
+  Filter: (upper((grade)::text) = 'A'::text)
+  Rows Removed by Filter: 6
+Planning Time: 0.920 ms
+Execution Time: 0.319 ms`,
+        note: "ใส่ฟังก์ชัน UPPER ครอบคอลัมน์ใน WHERE ทำให้ไม่ใช้ Index และยังเป็น Seq Scan"
+      }
+    };
+
+    const sampleRows = [
+      { sid: "6760506001", name: "นักศึกษา 01", cid: "CS201", course: "Database Systems", grade: "B+" },
+      { sid: "6760506002", name: "นักศึกษา 02", cid: "CS101", course: "Programming 1", grade: "B" },
+      { sid: "6760506002", name: "นักศึกษา 02", cid: "CS102", course: "Data Structures", grade: "A" },
+      { sid: "6760506003", name: "นักศึกษา 03", cid: "CS201", course: "Database Systems", grade: "A" },
+      { sid: "6760506004", name: "นักศึกษา 04", cid: "CS202", course: "Operating Systems", grade: "A" },
+      { sid: "6760506006", name: "นักศึกษา 06", cid: "CS301", course: "Software Engineering", grade: "B+" },
+      { sid: "6760506007", name: "นักศึกษา 07", cid: "CS302", course: "AI Basics", grade: "A" },
+      { sid: "6760506008", name: "นักศึกษา 08", cid: "CS303", course: "Web Development", grade: "B" }
+    ];
+
+    const planBox = document.getElementById("planBox");
+    const planNote = document.getElementById("planNote");
+    const buttons = document.querySelectorAll("[data-plan]");
+
+    function renderPlan(key) {
+      planBox.textContent = plans[key].text;
+      planNote.textContent = plans[key].note;
+      buttons.forEach(btn => btn.classList.toggle("active", btn.dataset.plan === key));
+    }
+
+    buttons.forEach(btn => btn.addEventListener("click", () => renderPlan(btn.dataset.plan)));
+    renderPlan("before");
+
+    const rowsBody = document.getElementById("rowsBody");
+    const gradeFilter = document.getElementById("gradeFilter");
+
+    function renderRows() {
+      const g = gradeFilter.value;
+      const list = g === "ALL" ? sampleRows : sampleRows.filter(r => r.grade === g);
+      rowsBody.innerHTML = list.map(r => `
+        <tr>
+          <td>${r.sid}</td>
+          <td>${r.name}</td>
+          <td>${r.cid}</td>
+          <td>${r.course}</td>
+          <td style="color:#fca5a5;font-weight:600">${r.grade}</td>
+        </tr>
+      `).join("");
+    }
+
+    gradeFilter.addEventListener("change", renderRows);
+    renderRows();
+  </script>
+</body>
+</html>
